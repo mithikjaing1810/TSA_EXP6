@@ -1,9 +1,9 @@
 # Ex.No: 6               HOLT WINTERS METHOD
-### DATASET: YAHOO_STOCK
+### DATASET: NVIDIA_STOCK
 
-### Date: 21/11/2026
-### NAME : NITESH BHANDARI K
-### REGISTER NUMBER : 212225240101
+### Date: 05/12/2026
+### NAME : Mithik jain G
+### REGISTER NUMBER : 212224240087
 
 
 
@@ -22,117 +22,368 @@ datetime, and perform some initial data exploration
 Winters model to the entire dataset and make future predictions
 9. You plot the original sales data and the predictions
 ### PROGRAM:
-```
+```py
+# step 1: Import libraries
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
-from statsmodels.tsa.seasonal import seasonal_decompose
-from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.preprocessing import MinMaxScaler
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+from statsmodels.tsa.seasonal import seasonal_decompose
 
-data = pd.read_csv('yahoo_stock.csv', parse_dates=['Date'], index_col='Date')[['Volume']]
-print(data.head())
 
-data_monthly = data.resample('MS').sum()
-print(data_monthly.head())
+# Step 2: Load NVIDIA dataset
 
-ax = data_monthly['Volume'].plot(figsize=(10, 4), title='Monthly Stock Volume')
-ax.set_xlabel('Date')
-ax.set_ylabel('Volume')
-plt.tight_layout()
-plt.show()
+data = pd.read_csv('NVIDIA_STOCK.csv')
 
-scaler = MinMaxScaler()
-scaled_data = pd.Series(
-    scaler.fit_transform(data_monthly[['Volume']]).flatten(),
-    index=data_monthly.index
+# Remove extra Ticker and Date metadata rows
+data = data.iloc[2:].copy()
+
+# Rename Price column to Date
+data.rename(columns={'Price': 'Date'}, inplace=True)
+
+# Convert Date column into datetime
+data['Date'] = pd.to_datetime(
+    data['Date'],
+    errors='coerce'
 )
 
-ax_scaled = scaled_data.plot(figsize=(10, 4), title='Scaled Monthly Stock Volume')
-ax_scaled.set_xlabel('Date')
-ax_scaled.set_ylabel('Scaled Volume')
-plt.tight_layout()
+# Convert remaining columns into numeric values
+for col in data.columns:
+    if col != 'Date':
+        data[col] = pd.to_numeric(
+            data[col],
+            errors='coerce'
+        )
+
+# Remove missing Date and Close values
+data = data.dropna(subset=['Date', 'Close'])
+
+# Sort data by date
+data = data.sort_values('Date')
+
+# Remove duplicate dates
+data = data.drop_duplicates(subset=['Date'])
+
+# Set Date as index
+data.set_index('Date', inplace=True)
+
+# Select closing stock price
+X = data['Close'].astype(float)
+
+# Display dataset information
+print("Dataset Head:")
+print(data.head())
+
+print("\nDataset Information:")
+print(data.info())
+
+print("\nMissing Values:")
+print(data.isnull().sum())
+
+print("\nTotal Observations:", len(X))
+
+
+# Step 3: Explore and plot stock prices
+
+plt.figure(figsize=(12, 5))
+
+plt.plot(X, label='NVIDIA Closing Price')
+
+plt.title('NVIDIA Stock Closing Price')
+plt.xlabel('Date')
+plt.ylabel('Stock Price ($)')
+
+plt.legend()
+plt.grid(True)
 plt.show()
 
-decomposition = seasonal_decompose(data_monthly['Volume'], model='additive', period=12)
+
+# Step 4: Check for seasonality
+
+decomposition = seasonal_decompose(
+    X,
+    model='additive',
+    period=252
+)
+
 decomposition.plot()
-plt.tight_layout()
+plt.suptitle(
+    'NVIDIA Stock Price Seasonal Decomposition',
+    y=1.02
+)
+
 plt.show()
 
-scaled_data = scaled_data + 1
-split_idx = int(len(scaled_data) * 0.8)
-train_data = scaled_data[:split_idx]
-test_data = scaled_data[split_idx:]
+
+# Scale the complete data for visualization
+
+plot_scaler = MinMaxScaler()
+
+scaled_plot = pd.Series(
+    plot_scaler.fit_transform(
+        X.values.reshape(-1, 1)
+    ).flatten(),
+    index=X.index
+)
+
+# Plot scaled data
+
+plt.figure(figsize=(12, 5))
+
+plt.plot(scaled_plot)
+
+plt.title('Scaled NVIDIA Stock Price Data')
+plt.xlabel('Date')
+plt.ylabel('Scaled Stock Price')
+
+plt.grid(True)
+plt.show()
+
+
+# Step 5: Split training and testing data
+
+split = int(len(X) * 0.75)
+
+train_raw = X.iloc[:split]
+test_raw = X.iloc[split:]
+
+print("\nTraining Observations:", len(train_raw))
+print("Testing Observations:", len(test_raw))
+
+
+# Step 6: Scale the data
+
+scaler = MinMaxScaler()
+
+train_scaled = scaler.fit_transform(
+    train_raw.values.reshape(-1, 1)
+).flatten() + 1
+
+test_scaled = scaler.transform(
+    test_raw.values.reshape(-1, 1)
+).flatten() + 1
+
+# Use integer indexes to avoid irregular trading-date
+# frequency errors in Statsmodels
+
+train_data = pd.Series(train_scaled)
+test_data = pd.Series(test_scaled)
+
+
+# Step 7: Create and train Holt-Winters model
 
 model_add = ExponentialSmoothing(
     train_data,
     trend='add',
-    seasonal='mul',
-    seasonal_periods=12
-).fit()
+    seasonal=None,
+    initialization_method='estimated'
+).fit(optimized=True)
 
-test_predictions_add = model_add.forecast(steps=len(test_data))
+print("\nHolt-Winters Model Training Completed!")
 
-ax_eval = train_data.plot(figsize=(10, 5), label='train_data')
-test_predictions_add.plot(ax=ax_eval, label='test_predictions_add')
-test_data.plot(ax=ax_eval, label='test_data')
-ax_eval.legend(['train_data', 'test_predictions_add', 'test_data'])
-ax_eval.set_xlabel('Date')
-ax_eval.set_ylabel('Scaled Volume (+1)')
-ax_eval.set_title('Visual Evaluation')
-plt.tight_layout()
+
+# Step 8: Predict test data
+
+test_predictions_add = model_add.forecast(
+    steps=len(test_data)
+)
+
+# Convert predictions back to original scale
+
+predictions = scaler.inverse_transform(
+    (test_predictions_add.values - 1).reshape(-1, 1)
+).flatten()
+
+actual = test_raw.values
+
+
+# Step 9: Visual evaluation
+
+plt.figure(figsize=(12, 6))
+
+plt.plot(
+    train_raw,
+    label='Training Data'
+)
+
+plt.plot(
+    test_raw,
+    label='Actual Test Data'
+)
+
+plt.plot(
+    test_raw.index,
+    predictions,
+    label='Predictions',
+    color='red'
+)
+
+plt.title('NVIDIA Stock Price - Visual Evaluation')
+plt.xlabel('Date')
+plt.ylabel('Stock Price ($)')
+
+plt.legend()
+plt.grid(True)
 plt.show()
 
-rmse = np.sqrt(mean_squared_error(test_data, test_predictions_add))
-mae = mean_absolute_error(test_data, test_predictions_add)
-print('RMSE:', rmse)
-print('MAE:', mae)
-print('Std and Mean:', scaled_data.std(), scaled_data.mean())
+
+# Step 10: Evaluate the model
+
+mae = mean_absolute_error(
+    actual,
+    predictions
+)
+
+mse = mean_squared_error(
+    actual,
+    predictions
+)
+
+rmse = np.sqrt(mse)
+
+print("\nModel Performance Metrics")
+print("-------------------------")
+
+print("MAE:", mae)
+print("MSE:", mse)
+print("RMSE:", rmse)
+
+
+# Step 11: Create final model using complete data
+
+final_scaler = MinMaxScaler()
+
+scaled_data = final_scaler.fit_transform(
+    X.values.reshape(-1, 1)
+).flatten() + 1
+
+# Use integer index for forecasting
+
+scaled_series = pd.Series(scaled_data)
 
 final_model = ExponentialSmoothing(
-    data_monthly['Volume'],
+    scaled_series,
     trend='add',
-    seasonal='mul',
-    seasonal_periods=12
-).fit()
+    seasonal=None,
+    initialization_method='estimated'
+).fit(optimized=True)
 
-final_predictions = final_model.forecast(steps=int(len(data_monthly) / 4))
+print("\nFinal Model Training Completed!")
 
-ax_final = data_monthly['Volume'].plot(figsize=(10, 5), label='data_monthly')
-final_predictions.plot(ax=ax_final, label='final_predictions')
-ax_final.legend(['data_monthly', 'final_predictions'])
-ax_final.set_xlabel('Date')
-ax_final.set_ylabel('Volume')
-ax_final.set_title('Prediction')
-plt.tight_layout()
+
+# Step 12: Forecast future stock prices
+
+# Forecast 252 trading sessions (approximately one year)
+
+forecast_steps = 252
+
+final_predictions = final_model.forecast(
+    steps=forecast_steps
+)
+
+# Convert predictions back to original stock price scale
+
+future_values = final_scaler.inverse_transform(
+    (final_predictions.values - 1).reshape(-1, 1)
+).flatten()
+
+# Generate future business-day dates
+
+future_dates = pd.bdate_range(
+    start=X.index[-1] + pd.offsets.BDay(1),
+    periods=forecast_steps
+)
+
+future_series = pd.Series(
+    future_values,
+    index=future_dates
+)
+
+
+# Plot future predictions
+
+plt.figure(figsize=(14, 6))
+
+plt.plot(
+    X,
+    label='Historical NVIDIA Stock Prices'
+)
+
+plt.plot(
+    future_series,
+    label='Future Predictions',
+    color='red'
+)
+
+plt.title(
+    'Holt-Winters NVIDIA Stock Price Forecast'
+)
+
+plt.xlabel('Date')
+plt.ylabel('Stock Price ($)')
+
+plt.legend()
+plt.grid(True)
 plt.show()
+
+
+# Display future forecast
+
+print("\nNext 10 Forecasted Stock Prices:")
+print(future_series.head(10))
+
+print("\nLast 10 Forecasted Stock Prices:")
+print(future_series.tail(10))
+
+
+# Display final result
+
+print("\n===================================")
+print("NVIDIA STOCK FORECASTING COMPLETED")
+print("===================================")
+
+print("Total Observations:", len(X))
+print("Training Data:", len(train_raw))
+print("Testing Data:", len(test_raw))
+print("Forecast Period:", forecast_steps, "Trading Sessions")
+
+print("\nMAE:", round(mae, 4))
+print("MSE:", round(mse, 4))
+print("RMSE:", round(rmse, 4))
+
 ```
 ### OUTPUT:
 
 
-<img width="361" height="256" alt="image" src="https://github.com/user-attachments/assets/ce5f8ab3-d995-46b2-8d49-4977ae3b3b2d" />
+<img width="1012" height="470" alt="image" src="https://github.com/user-attachments/assets/33b61ffc-8ff9-472d-bd61-88ce3b5b06b7" />
 
 
-<img width="1020" height="376" alt="image" src="https://github.com/user-attachments/assets/9136a265-d7af-436e-a13d-4adeb4ec598c" />
+
+<img width="630" height="494" alt="image" src="https://github.com/user-attachments/assets/281e8e48-98f2-499e-99d5-6c7f3788aad4" />
 
 
-<img width="1048" height="390" alt="image" src="https://github.com/user-attachments/assets/e0e16cb2-62b0-4fcc-80a2-913b21a7ecee" />
+
+<img width="1008" height="470" alt="image" src="https://github.com/user-attachments/assets/9bed1f0e-d261-4af0-bb93-8134d216e687" />
 
 
-<img width="754" height="470" alt="image" src="https://github.com/user-attachments/assets/1fc892f0-0c3d-4fa0-8137-1934cf921774" />
+<img width="293" height="123" alt="image" src="https://github.com/user-attachments/assets/932009e9-5ec9-4bc8-be25-1f11319ab360" />
 
-<img width="478" height="60" alt="image" src="https://github.com/user-attachments/assets/214c9921-0502-4ec1-a5fc-02a02a8d97c5" />
+
+
 
 TEST_PREDICTION
 
-<img width="1020" height="484" alt="image" src="https://github.com/user-attachments/assets/8db68786-3a9a-40c8-a60a-d7dcb125b026" />
-
+<img width="1012" height="547" alt="image" src="https://github.com/user-attachments/assets/e37589dd-02ed-4a5b-ad88-e2574385c30e" />
 
 
 FINAL_PREDICTION
 
-<img width="1009" height="476" alt="image" src="https://github.com/user-attachments/assets/4039b07f-9b9f-4a26-90d0-9795ff688078" />
+<img width="1166" height="547" alt="image" src="https://github.com/user-attachments/assets/ed4aec9f-f77b-4578-8777-61b214c17939" />
+
 
 
 
